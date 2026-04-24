@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Okta Workflows -> normalize -> return JSON (sync HTTP)
+
+Globals:
+  Function:
+    Timeout: 29
+    MemorySize: 256
+    Runtime: python3.12
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        # Set to a long random string; Okta HTTP card sends header X-Api-Key: <value>
+        OKTA_WEBHOOK_API_KEY: !Ref OktaApiKey
+
+Parameters:
+  OktaApiKey:
+    Type: String
+    NoEcho: true
+    Description: Shared secret Okta sends as X-Api-Key (override after deploy in console or SSM if you prefer)
+
+Resources:
+  NormalizeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: app.lambda_handler
+      Description: Accepts report payload from Okta, returns normalized JSON
+      Events:
+        Normalize:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /normalize
+            Method: post
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowHeaders:
+          - content-type
+          - x-api-key
+        AllowMethods:
+          - POST
+          - OPTIONS
+      # Throttle in production via usage plan on REST API; HttpApi is simpler for internal webhooks
+
+Outputs:
+  HttpApiUrl:
+    Description: POST this URL from Okta Workflows (path /normalize)
+    Value: !Sub '${HttpApi.ApiEndpoint}/normalize'
+  OktaHeader:
+    Description: Send header X-Api-Key (value = OktaApiKey parameter) on each request
+    Value: 'X-Api-Key: <OktaApiKey>'
